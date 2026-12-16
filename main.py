@@ -1,9 +1,10 @@
-from fastapi import FastAPI, HTTPException, BackgroundTasks
+from fastapi import FastAPI, HTTPException, BackgroundTasks, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 import yt_dlp
 import os
+import secrets
 import uuid
 import time
 from pathlib import Path
@@ -171,9 +172,16 @@ async def get_file(filename: str, download_name: str = None):
         background=background_tasks
     )
 
-@app.delete("/cleanup")
-async def cleanup_old_files():
+# Token for the manual cleanup endpoint. If unset, the endpoint is disabled.
+CLEANUP_TOKEN = os.environ.get("CLEANUP_TOKEN", "")
+
+@app.delete("/cleanup", include_in_schema=False)
+async def cleanup_old_files(x_cleanup_token: str = Header(default="")):
     """手動クリーンアップエンドポイント（全ファイル削除）"""
+    if not CLEANUP_TOKEN:
+        raise HTTPException(status_code=404, detail="Not Found")
+    if not secrets.compare_digest(x_cleanup_token.encode(), CLEANUP_TOKEN.encode()):
+        raise HTTPException(status_code=403, detail="Forbidden")
     try:
         deleted_count = 0
         for file in DOWNLOAD_DIR.glob("*"):
